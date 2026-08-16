@@ -1,0 +1,27 @@
+{
+  "name": "northstar-seo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "dev:web": "pnpm --filter @northstar/web dev",
+    "dev:api": "pnpm --filter @northstar/api dev",
+    "dev:worker": "pnpm --filter @northstar/worker dev",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "pnpm --filter @northstar/database db:generate",
+    "db:migrate": "pnpm --filter @northstar/database db:migrate",
+    "db:deploy": "pnpm --filter @northstar/database db:deploy",
+    "db:seed": "pnpm --filter @northstar/database db:seed",
+    "db:studio": "pnpm --filter @northstar/database db:studio"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2",
+    "turbo": "2.10.10",
+    "typescript": "5.9.3"
+  }
+}

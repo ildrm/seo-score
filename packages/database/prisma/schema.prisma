@@ -1,0 +1,449 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum CrawlStatus {
+  PENDING
+  QUEUED
+  STARTING
+  CRAWLING
+  ANALYZING
+  FINALIZING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum CrawlStage {
+  DISCOVERING
+  CRAWLING_PAGES
+  ANALYZING_METADATA
+  CHECKING_LINKS
+  ANALYZING_STRUCTURED_DATA
+  CALCULATING_SCORES
+  GENERATING_RECOMMENDATIONS
+}
+
+enum IndexabilityStatus {
+  INDEXABLE
+  NOINDEX
+  BLOCKED_BY_ROBOTS
+  REDIRECTED
+  CANONICALIZED
+  ERROR
+}
+
+enum SeoCategory {
+  TECHNICAL
+  ON_PAGE
+  CONTENT
+  PERFORMANCE
+  INTERNAL_LINKS
+  STRUCTURED_DATA
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFORMATIONAL
+}
+
+enum IssueLifecycleStatus {
+  OPEN
+  RESOLVED
+  IGNORED
+}
+
+enum ActionStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  IGNORED
+}
+
+enum EffortLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum PerformanceStrategy {
+  MOBILE
+  DESKTOP
+}
+
+model User {
+  id           String            @id @default(cuid())
+  email        String            @unique
+  name         String?
+  passwordHash String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  memberships  WorkspaceMember[]
+  authAccounts AuthAccount[]
+}
+
+model AuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Workspace {
+  id        String            @id @default(cuid())
+  name      String
+  slug      String            @unique
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  members   WorkspaceMember[]
+  projects  Project[]
+}
+
+model WorkspaceMember {
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  joinedAt    DateTime      @default(now())
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+model Project {
+  id               String          @id @default(cuid())
+  workspaceId      String
+  name             String
+  domain           String
+  normalizedDomain String
+  crawlSettings    Json
+  archivedAt       DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  crawls           Crawl[]
+  projectIssues    ProjectIssue[]
+  actions          ActionItem[]
+  integrations     Integration[]
+  notifications    Notification[]
+
+  @@unique([workspaceId, normalizedDomain])
+  @@index([workspaceId, createdAt])
+}
+
+model Crawl {
+  id                 String          @id @default(cuid())
+  projectId          String
+  status             CrawlStatus     @default(PENDING)
+  stage              CrawlStage?
+  settings           Json
+  startedAt          DateTime?
+  completedAt        DateTime?
+  cancelRequestedAt  DateTime?
+  pagesDiscovered    Int             @default(0)
+  pagesCrawled       Int             @default(0)
+  pagesFailed        Int             @default(0)
+  overallScore       Float?
+  categoryScores     Json?
+  scoreDeductions    Json?
+  errorCode          String?
+  errorMessage       String?
+  createdAt          DateTime        @default(now())
+  project            Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pages              PageSnapshot[]
+  occurrences        IssueOccurrence[]
+  robots             RobotsSnapshot?
+  sitemaps           Sitemap[]
+  performanceResults PerformanceResult[]
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+}
+
+model PageSnapshot {
+  id                   String             @id @default(cuid())
+  crawlId              String
+  discoveredUrl        String
+  normalizedUrl        String
+  requestedUrl         String
+  finalUrl             String
+  statusCode           Int
+  responseTimeMs       Int
+  contentType          String?
+  contentLength        Int?
+  redirectDestination  String?
+  redirectChain        Json?
+  crawlDepth           Int
+  parentUrl            String?
+  title                String?
+  metaDescription      String?
+  metaRobots           String?
+  canonical            String?
+  canonicalCount       Int                @default(0)
+  htmlLanguage         String?
+  charset              String?
+  hasViewport          Boolean            @default(false)
+  h1                   String?
+  wordCount            Int                @default(0)
+  paragraphCount       Int                @default(0)
+  contentHtmlRatio     Float?
+  htmlHash             String?
+  textHash             String?
+  indexability         IndexabilityStatus
+  seoScore             Float
+  incomingLinks        Int                @default(0)
+  outgoingLinks        Int                @default(0)
+  uniqueIncomingLinks  Int                @default(0)
+  uniqueOutgoingLinks  Int                @default(0)
+  fetchedAt            DateTime           @default(now())
+  crawl                Crawl              @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  headings             PageHeading[]
+  links                PageLink[]
+  images               PageImage[]
+  structuredData       StructuredData[]
+  issues               IssueOccurrence[]
+  performanceResults   PerformanceResult[]
+
+  @@unique([crawlId, normalizedUrl])
+  @@index([crawlId, statusCode])
+  @@index([crawlId, indexability])
+  @@index([crawlId, seoScore])
+}
+
+model PageHeading {
+  id             String       @id @default(cuid())
+  pageSnapshotId String
+  level          Int
+  text           String
+  order          Int
+  page           PageSnapshot @relation(fields: [pageSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([pageSnapshotId, order])
+}
+
+model PageLink {
+  id                   String       @id @default(cuid())
+  sourcePageSnapshotId String
+  discoveredTargetUrl  String
+  normalizedTargetUrl  String?
+  anchorText           String?
+  isInternal           Boolean
+  rel                  String?
+  statusCode           Int?
+  page                 PageSnapshot @relation(fields: [sourcePageSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([sourcePageSnapshotId, isInternal])
+  @@index([normalizedTargetUrl])
+  @@index([statusCode, isInternal])
+}
+
+model PageImage {
+  id             String       @id @default(cuid())
+  pageSnapshotId String
+  src            String
+  alt            String?
+  width          Int?
+  height         Int?
+  loading        String?
+  page           PageSnapshot @relation(fields: [pageSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([pageSnapshotId])
+}
+
+model StructuredData {
+  id             String       @id @default(cuid())
+  pageSnapshotId String
+  schemaType     String?
+  format         String
+  payload        Json?
+  valid          Boolean
+  errors         Json?
+  page           PageSnapshot @relation(fields: [pageSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([pageSnapshotId, valid])
+  @@index([schemaType])
+}
+
+model IssueDefinition {
+  id               String            @id @default(cuid())
+  code             String            @unique
+  name             String
+  category         SeoCategory
+  defaultSeverity  Severity
+  description      String
+  whyItMatters     String
+  remediation      String
+  baseScoreImpact  Float
+  occurrences      IssueOccurrence[]
+  projectIssues    ProjectIssue[]
+}
+
+model IssueOccurrence {
+  id                String          @id @default(cuid())
+  crawlId           String
+  pageSnapshotId    String?
+  issueDefinitionId String
+  projectIssueId    String?
+  severity          Severity
+  evidence          Json?
+  confidence        Float           @default(1)
+  createdAt         DateTime        @default(now())
+  crawl             Crawl           @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  page              PageSnapshot?   @relation(fields: [pageSnapshotId], references: [id], onDelete: Cascade)
+  definition        IssueDefinition @relation(fields: [issueDefinitionId], references: [id])
+  projectIssue      ProjectIssue?   @relation(fields: [projectIssueId], references: [id], onDelete: SetNull)
+
+  @@index([crawlId, severity])
+  @@index([crawlId, issueDefinitionId])
+  @@index([pageSnapshotId])
+}
+
+model ProjectIssue {
+  id                String               @id @default(cuid())
+  projectId         String
+  issueDefinitionId String
+  fingerprint       String
+  status            IssueLifecycleStatus @default(OPEN)
+  firstDetectedAt   DateTime             @default(now())
+  lastDetectedAt    DateTime             @default(now())
+  resolvedAt        DateTime?
+  project           Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  definition        IssueDefinition      @relation(fields: [issueDefinitionId], references: [id])
+  occurrences       IssueOccurrence[]
+  actions           ActionItem[]
+
+  @@unique([projectId, fingerprint])
+  @@index([projectId, status, lastDetectedAt(sort: Desc)])
+}
+
+model RobotsSnapshot {
+  id          String   @id @default(cuid())
+  crawlId     String   @unique
+  url         String
+  statusCode  Int
+  rawContent  String?
+  valid       Boolean
+  blockedPaths Json?
+  sitemaps    Json?
+  errors      Json?
+  fetchedAt   DateTime @default(now())
+  crawl       Crawl    @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+}
+
+model Sitemap {
+  id          String       @id @default(cuid())
+  crawlId     String
+  parentId    String?
+  url         String
+  statusCode  Int
+  valid       Boolean
+  isIndex     Boolean      @default(false)
+  errors      Json?
+  crawl       Crawl        @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  parent      Sitemap?     @relation("SitemapTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Sitemap[]    @relation("SitemapTree")
+  urls        SitemapUrl[]
+
+  @@unique([crawlId, url])
+  @@index([crawlId, valid])
+}
+
+model SitemapUrl {
+  id            String    @id @default(cuid())
+  sitemapId     String
+  url           String
+  normalizedUrl String?
+  lastModified  DateTime?
+  statusCode    Int?
+  indexable     Boolean?
+  canonicalMatch Boolean?
+  sitemap       Sitemap   @relation(fields: [sitemapId], references: [id], onDelete: Cascade)
+
+  @@unique([sitemapId, url])
+  @@index([normalizedUrl])
+  @@index([sitemapId, statusCode])
+}
+
+model PerformanceResult {
+  id             String              @id @default(cuid())
+  crawlId        String
+  pageSnapshotId String?
+  strategy       PerformanceStrategy
+  provider       String
+  fieldMetrics   Json?
+  labMetrics     Json?
+  analyzedAt     DateTime            @default(now())
+  expiresAt      DateTime?
+  crawl          Crawl               @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  page           PageSnapshot?       @relation(fields: [pageSnapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([crawlId, pageSnapshotId, strategy, provider])
+  @@index([crawlId, strategy])
+}
+
+model ActionItem {
+  id             String       @id @default(cuid())
+  projectId      String
+  projectIssueId String?
+  title          String
+  description    String
+  status         ActionStatus @default(NOT_STARTED)
+  severity       Severity
+  effort         EffortLevel
+  priority       Float
+  completedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectIssue   ProjectIssue? @relation(fields: [projectIssueId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status, priority(sort: Desc)])
+}
+
+model Integration {
+  id             String   @id @default(cuid())
+  projectId      String
+  provider       String
+  encryptedData  String?
+  status         String
+  connectedAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, provider])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  projectId String
+  type      String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, readAt, createdAt(sort: Desc)])
+}
